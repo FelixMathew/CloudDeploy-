@@ -1,4 +1,4 @@
-FROM python:3.11-slim-bookworm
+FROM python:3.15-slim-bookworm
 
 ARG GIT_SHA=local
 ARG APP_VERSION=1.0.0
