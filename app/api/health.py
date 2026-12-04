@@ -1,5 +1,3 @@
-"""Root metadata, liveness (/health), and readiness (/ready) endpoints."""
-
 from __future__ import annotations
 
 import time
@@ -17,7 +15,6 @@ router = APIRouter(tags=["Health & Metadata"])
 
 @router.get("/", response_model=AppInfoResponse, summary="Service metadata")
 def root_info(settings: Settings = Depends(get_settings)) -> AppInfoResponse:
-    """Return service identification and discoverable operational endpoints."""
     return AppInfoResponse(
         service=settings.app_name,
         version=settings.app_version,
@@ -36,7 +33,6 @@ def health_check(
     request: Request,
     settings: Settings = Depends(get_settings),
 ) -> HealthResponse:
-    """Lightweight liveness check used by ECS container health and ALB target groups."""
     start_time: float = getattr(request.app.state, "start_time", time.monotonic())
     uptime = round(max(0.0, time.monotonic() - start_time), 2)
     return HealthResponse(
@@ -56,17 +52,15 @@ def health_check(
     summary="Readiness probe",
 )
 def readiness_check(settings: Settings = Depends(get_settings)) -> ReadyResponse | JSONResponse:
-    """Verify database connectivity before declaring the instance ready for traffic."""
     connected, latency_ms, error = check_database_health()
-    db_status = DatabaseStatus(
-        connected=connected,
-        backend=settings.database_backend,
-        latency_ms=latency_ms,
-        error=error,
-    )
     payload = ReadyResponse(
         status="ready" if connected else "not_ready",
-        database=db_status,
+        database=DatabaseStatus(
+            connected=connected,
+            backend=settings.database_backend,
+            latency_ms=latency_ms,
+            error=error,
+        ),
         timestamp=datetime.now(UTC),
     )
     if not connected:

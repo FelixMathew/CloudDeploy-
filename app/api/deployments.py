@@ -1,5 +1,3 @@
-"""Sample business API endpoints for managing deployment audit records."""
-
 from __future__ import annotations
 
 import logging
@@ -24,6 +22,16 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/deployments", tags=["Deployments"])
 
 
+def _get_or_404(db: Session, deployment_id: int) -> DeploymentRecord:
+    record = db.get(DeploymentRecord, deployment_id)
+    if record is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Deployment {deployment_id} not found",
+        )
+    return record
+
+
 @router.get("", response_model=DeploymentListResponse, summary="List deployments")
 def list_deployments(
     environment: DeploymentEnvironment | None = Query(default=None),
@@ -32,7 +40,6 @@ def list_deployments(
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ) -> DeploymentListResponse:
-    """Return paginated deployment records filtered optionally by environment or status."""
     filters = []
     if environment is not None:
         filters.append(DeploymentRecord.environment == environment.value)
@@ -71,7 +78,6 @@ def create_deployment(
     payload: DeploymentCreate,
     db: Session = Depends(get_db),
 ) -> DeploymentResponse:
-    """Persist a new deployment audit entry."""
     record = DeploymentRecord(
         service_name=payload.service_name,
         environment=payload.environment.value,
@@ -103,14 +109,7 @@ def get_deployment(
     deployment_id: int,
     db: Session = Depends(get_db),
 ) -> DeploymentResponse:
-    """Retrieve a single deployment record by its numeric ID."""
-    record = db.get(DeploymentRecord, deployment_id)
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Deployment {deployment_id} not found",
-        )
-    return DeploymentResponse.model_validate(record)
+    return DeploymentResponse.model_validate(_get_or_404(db, deployment_id))
 
 
 @router.patch(
@@ -123,14 +122,7 @@ def update_deployment_status(
     payload: DeploymentStatusUpdate,
     db: Session = Depends(get_db),
 ) -> DeploymentResponse:
-    """Update the status and optional operational notes of an existing deployment."""
-    record = db.get(DeploymentRecord, deployment_id)
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Deployment {deployment_id} not found",
-        )
-
+    record = _get_or_404(db, deployment_id)
     record.status = payload.status.value
     if payload.notes is not None:
         record.notes = payload.notes
@@ -140,10 +132,7 @@ def update_deployment_status(
 
     logger.info(
         "Deployment status updated",
-        extra={
-            "deployment_id": record.id,
-            "deployment_status": record.status,
-        },
+        extra={"deployment_id": record.id, "deployment_status": record.status},
     )
     return DeploymentResponse.model_validate(record)
 
@@ -157,14 +146,7 @@ def delete_deployment(
     deployment_id: int,
     db: Session = Depends(get_db),
 ) -> Response:
-    """Delete a deployment record by ID."""
-    record = db.get(DeploymentRecord, deployment_id)
-    if record is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Deployment {deployment_id} not found",
-        )
-
+    record = _get_or_404(db, deployment_id)
     db.delete(record)
     db.commit()
     logger.info("Deployment deleted", extra={"deployment_id": deployment_id})

@@ -1,4 +1,4 @@
-.PHONY: help install run test lint typecheck docker-build docker-run tf-fmt tf-validate clean
+.PHONY: help install run test lint typecheck validate docker-build docker-run tf-fmt tf-validate clean
 
 PYTHON ?= python
 IMAGE_NAME ?= clouddeploy
@@ -11,10 +11,11 @@ help:
 	@echo "  make test          Run pytest suite with coverage"
 	@echo "  make lint          Run Ruff linter and format check"
 	@echo "  make typecheck     Run Mypy static type analysis"
-	@echo "  make docker-build  Build production Docker image"
-	@echo "  make docker-run    Run production container on port 8000"
+	@echo "  make validate      Run YAML syntax and secret hygiene checks"
+	@echo "  make docker-build  Build Docker image"
+	@echo "  make docker-run    Run container on port 8000"
 	@echo "  make tf-fmt        Check Terraform formatting"
-	@echo "  make tf-validate   Validate Terraform root & dev configs"
+	@echo "  make tf-validate   Validate Terraform configuration"
 
 install:
 	$(PYTHON) -m pip install -r requirements-dev.txt
@@ -32,6 +33,9 @@ lint:
 typecheck:
 	mypy app tests
 
+validate:
+	$(PYTHON) scripts/validate_repo.py
+
 docker-build:
 	docker build --build-arg GIT_SHA=$(IMAGE_TAG) -t $(IMAGE_NAME):$(IMAGE_TAG) .
 
@@ -44,8 +48,6 @@ tf-fmt:
 tf-validate:
 	terraform -chdir=terraform init -backend=false
 	terraform -chdir=terraform validate
-	terraform -chdir=terraform/environments/dev init -backend=false
-	terraform -chdir=terraform/environments/dev validate
 
 clean:
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage data

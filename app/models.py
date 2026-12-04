@@ -1,5 +1,3 @@
-"""SQLAlchemy ORM models for deployment tracking."""
-
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -15,8 +13,6 @@ def _utcnow() -> datetime:
 
 
 class DeploymentRecord(Base):
-    """Represents a tracked service release / deployment event."""
-
     __tablename__ = "deployments"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)

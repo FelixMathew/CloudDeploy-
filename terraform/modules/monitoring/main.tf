@@ -24,7 +24,7 @@ resource "aws_sns_topic_subscription" "email" {
 
 resource "aws_cloudwatch_log_metric_filter" "app_errors" {
   name           = "${var.name_prefix}-app-errors"
-  pattern        = "{ $.level = \"ERROR\" }"
+  pattern        = "{ $.level = \"ERROR\" || $.level = \"CRITICAL\" }"
   log_group_name = var.log_group_name
 
   metric_transformation {

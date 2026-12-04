@@ -97,7 +97,7 @@ resource "aws_iam_role_policy" "ecs_task_execution" {
 }
 
 # =============================================================================
-# ECS Application Task Role (least-privilege runtime permissions for container)
+# ECS Application Task Role (zero AWS API permissions by default)
 # =============================================================================
 
 resource "aws_iam_role" "ecs_task" {
@@ -109,29 +109,6 @@ resource "aws_iam_role" "ecs_task" {
   })
 }
 
-data "aws_iam_policy_document" "ecs_task_runtime" {
-  statement {
-    sid    = "AllowScopedCustomCloudWatchMetrics"
-    effect = "Allow"
-    actions = [
-      "cloudwatch:PutMetricData",
-    ]
-    resources = ["*"]
-
-    condition {
-      test     = "StringEquals"
-      variable = "cloudwatch:namespace"
-      values   = ["${var.name_prefix}/Application"]
-    }
-  }
-}
-
-resource "aws_iam_role_policy" "ecs_task_runtime" {
-  name   = "${var.name_prefix}-ecs-task-policy"
-  role   = aws_iam_role.ecs_task.id
-  policy = data.aws_iam_policy_document.ecs_task_runtime.json
-}
-
 # =============================================================================
 # GitHub Actions OIDC Provider & Scoped Deployment Role
 # =============================================================================
@@ -139,8 +116,8 @@ resource "aws_iam_role_policy" "ecs_task_runtime" {
 resource "aws_iam_openid_connect_provider" "github" {
   count = var.create_github_oidc_provider ? 1 : 0
 
-  url             = "https://token.actions.githubusercontent.com"
-  client_id_list  = ["sts.amazonaws.com"]
+  url            = "https://token.actions.githubusercontent.com"
+  client_id_list = ["sts.amazonaws.com"]
   thumbprint_list = [
     "6938fd4d98bab03faadb97b34396831e3780aea1",
     "1c58a3a8518e8759bf075b76b750d4f2df264fcd",

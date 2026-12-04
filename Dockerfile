@@ -1,57 +1,35 @@
-# syntax=docker/dockerfile:1.7
-
-# =============================================================================
-# Stage 1: Dependency builder
-# =============================================================================
-FROM python:3.11-slim-bookworm AS builder
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
-
-WORKDIR /build
-
-RUN python -m venv /opt/venv
-ENV PATH="/opt/venv/bin:$PATH"
-
-COPY requirements.txt .
-RUN pip install --upgrade "pip>=24.3,<27" && \
-    pip install -r requirements.txt
-
-# =============================================================================
-# Stage 2: Minimal non-root runtime image
-# =============================================================================
-FROM python:3.11-slim-bookworm AS runtime
+FROM python:3.11-slim-bookworm
 
 ARG GIT_SHA=local
 ARG APP_VERSION=1.0.0
 
 LABEL org.opencontainers.image.title="CloudDeploy API" \
-      org.opencontainers.image.description="FastAPI service for AWS ECS Fargate" \
       org.opencontainers.image.version="${APP_VERSION}" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.source="https://github.com/FelixMathew/CloudDeploy-"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PATH="/opt/venv/bin:$PATH" \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     APP_VERSION="${APP_VERSION}" \
     GIT_SHA="${GIT_SHA}" \
     PORT=8000
 
-# Refresh Debian security updates and create an unprivileged runtime user
+WORKDIR /app
+
+# Apply security updates and create an unprivileged runtime user
 RUN apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd --gid 10001 appgroup && \
     useradd --uid 10001 --gid appgroup --shell /usr/sbin/nologin --create-home appuser
 
-WORKDIR /app
+# Install dependencies before copying source for layer caching
+COPY requirements.txt .
+RUN pip install -r requirements.txt
 
-COPY --from=builder /opt/venv /opt/venv
 COPY --chown=appuser:appgroup app ./app
-
 RUN mkdir -p /app/data && chown -R appuser:appgroup /app/data
 
 USER appuser

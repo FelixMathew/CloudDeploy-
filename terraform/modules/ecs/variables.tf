@@ -129,11 +129,6 @@ variable "db_secret_arn" {
   type        = string
 }
 
-variable "db_secret_version_id" {
-  description = "Secrets Manager version ID ensuring secret values exist before ECS task starts"
-  type        = string
-}
-
 variable "kms_key_arn" {
   description = "Optional KMS key ARN for CloudWatch Log Group encryption"
   type        = string

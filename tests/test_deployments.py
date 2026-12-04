@@ -1,5 +1,3 @@
-"""Integration tests for the /api/v1/deployments CRUD API."""
-
 from __future__ import annotations
 
 from fastapi.testclient import TestClient

@@ -1,5 +1,9 @@
-# Example remote state backend configuration for team / CI/CD usage.
-# Copy to backend.tf and replace placeholders after bootstrapping S3 + DynamoDB.
+# Remote S3 state backend template.
+# Before enabling:
+# 1. Create an S3 bucket with Versioning, default SSE-S3/KMS encryption, and Block Public Access enabled.
+# 2. Create a DynamoDB table with partition key LockID (String) for state locking.
+# 3. Restrict bucket & table access via IAM to CI/CD and authorized operators.
+# 4. Copy this file to backend.tf (for full config) or use partial config with environments/dev/backend.hcl.
 #
 # terraform {
 #   backend "s3" {

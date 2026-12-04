@@ -1,5 +1,3 @@
-"""FastAPI application entrypoint, middleware, and lifecycle handlers."""
-
 from __future__ import annotations
 
 import logging
@@ -23,8 +21,16 @@ from app.schemas import ErrorResponse
 logger = logging.getLogger(__name__)
 
 
+def _error_response(
+    status_code: int,
+    error: str,
+    detail: str | list[dict[str, object]],
+) -> JSONResponse:
+    payload = ErrorResponse(error=error, detail=detail, request_id=request_id_ctx.get())
+    return JSONResponse(status_code=status_code, content=payload.model_dump())
+
+
 def create_app(settings_override: Settings | None = None) -> FastAPI:
-    """Application factory creating a configured FastAPI instance."""
     resolved_settings = settings_override or get_settings()
 
     @asynccontextmanager
@@ -39,8 +45,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
                 extra={"database_backend": resolved_settings.database_backend},
             )
         except Exception as exc:
-            # Allow container liveness (/health) to start while /ready reports 503
-            # until RDS finishes booting or network ACLs stabilize.
+            # Keep /health alive during transient DB startup delays; /ready reports 503.
             logger.warning(
                 "Database table initialization deferred",
                 extra={"error_type": type(exc).__name__},
@@ -52,10 +57,7 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
     application = FastAPI(
         title=resolved_settings.app_name,
         version=resolved_settings.app_version,
-        description=(
-            "Production-ready FastAPI service deployed on AWS ECS Fargate behind an "
-            "Application Load Balancer with Amazon RDS PostgreSQL and Terraform IaC."
-        ),
+        description="FastAPI service deployed on AWS ECS Fargate with RDS PostgreSQL.",
         lifespan=lifespan,
     )
 
@@ -94,20 +96,13 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
         return response
 
     @application.exception_handler(HTTPException)
-    async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
-        req_id = request_id_ctx.get()
-        payload = ErrorResponse(
-            error="http_error",
-            detail=str(exc.detail),
-            request_id=req_id,
-        )
-        return JSONResponse(status_code=exc.status_code, content=payload.model_dump())
+    async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+        return _error_response(exc.status_code, "http_error", str(exc.detail))
 
     @application.exception_handler(RequestValidationError)
     async def validation_exception_handler(
-        request: Request, exc: RequestValidationError
+        _request: Request, exc: RequestValidationError
     ) -> JSONResponse:
-        req_id = request_id_ctx.get()
         errors: list[dict[str, object]] = [
             {
                 "loc": [str(part) for part in err.get("loc", ())],
@@ -116,42 +111,24 @@ def create_app(settings_override: Settings | None = None) -> FastAPI:
             }
             for err in exc.errors()
         ]
-        payload = ErrorResponse(
-            error="validation_error",
-            detail=errors,
-            request_id=req_id,
-        )
-        return JSONResponse(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            content=payload.model_dump(),
-        )
+        return _error_response(status.HTTP_422_UNPROCESSABLE_ENTITY, "validation_error", errors)
 
     @application.exception_handler(SQLAlchemyError)
-    async def database_exception_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
-        req_id = request_id_ctx.get()
+    async def database_exception_handler(_request: Request, exc: SQLAlchemyError) -> JSONResponse:
         logger.error("Database operation failed", extra={"error_type": type(exc).__name__})
-        payload = ErrorResponse(
-            error="database_error",
-            detail="A database error occurred while processing the request.",
-            request_id=req_id,
-        )
-        return JSONResponse(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            content=payload.model_dump(),
+        return _error_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "database_error",
+            "Database service temporarily unavailable.",
         )
 
     @application.exception_handler(Exception)
-    async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        req_id = request_id_ctx.get()
+    async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSONResponse:
         logger.exception("Unhandled server exception", extra={"error_type": type(exc).__name__})
-        payload = ErrorResponse(
-            error="internal_server_error",
-            detail="An unexpected error occurred.",
-            request_id=req_id,
-        )
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content=payload.model_dump(),
+        return _error_response(
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
+            "internal_server_error",
+            "An unexpected error occurred.",
         )
 
     application.include_router(health_router)

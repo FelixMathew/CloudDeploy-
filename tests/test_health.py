@@ -1,5 +1,3 @@
-"""Integration tests for root, /health, and /ready operational endpoints."""
-
 from __future__ import annotations
 
 from fastapi.testclient import TestClient

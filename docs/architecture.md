@@ -1,61 +1,50 @@
-# CloudDeploy Architecture Guide
+# Architecture Notes
 
-This document details the AWS network topology, compute orchestration, database security model, observability design, and Terraform module boundaries of **CloudDeploy**.
+This document explains how the network, compute, database, and Terraform module boundaries fit together in CloudDeploy.
 
-## 1. High-Level AWS Topology
+## Network Topology
 
 ```mermaid
 flowchart TB
-    User["Client / API Consumer"] --> DNS["Route 53 / Custom Domain (Optional)"]
-    DNS --> ALB["Application Load Balancer (Public Subnets)"]
+    Client["Client"] --> ALB["Application Load Balancer (Public Subnets)"]
 
-    subgraph VPC["Custom VPC (10.0.0.0/16 across 2 AZs)"]
-        subgraph Pub["Public Subnets (AZ-a / AZ-b)"]
+    subgraph VPC["VPC (10.0.0.0/16 across 2 AZs)"]
+        subgraph Pub["Public Subnets"]
             ALB
             NAT["NAT Gateway (single or per_az)"]
             IGW["Internet Gateway"]
         end
 
-        subgraph PrivApp["Private App Subnets (AZ-a / AZ-b)"]
-            ECS["ECS Fargate Service (clouddeploy-api, Port 8000)"]
+        subgraph PrivApp["Private App Subnets"]
+            ECS["ECS Fargate Tasks (Port 8000)"]
         end
 
-        subgraph PrivDB["Isolated DB Subnets (AZ-a / AZ-b)"]
-            RDS["Amazon RDS PostgreSQL 16 (Encrypted, TLS Enforced)"]
+        subgraph PrivDB["Isolated DB Subnets"]
+            RDS["RDS PostgreSQL 16 (No Public IP)"]
         end
 
         ALB -->|"TCP 8000 (ALB SG -> ECS SG)"| ECS
-        ECS -->|"TCP 5432 + SSL (ECS SG -> RDS SG)"| RDS
-        ECS -->|"HTTPS 443 via NAT or VPC Endpoints"| AWSAPI["ECR / CloudWatch Logs / Secrets Manager"]
+        ECS -->|"TCP 5432 TLS (ECS SG -> RDS SG)"| RDS
+        ECS -->|"TCP 443 via NAT or VPC Endpoints"| NAT
         NAT --> IGW
     end
-
-    SM["AWS Secrets Manager (RDS Credentials JSON)"] -.->|"Injected at container boot"| ECS
-    ECR["Amazon ECR (Immutable SHA Tags)"] -.->|"Image pull"| ECS
-    CW["CloudWatch Logs, Dashboard & Alarms"] <--|"Structured JSON logs & metrics"| ECS
-    CW <--|"ALB & RDS telemetry"| ALB
-    CW <--|"RDS metrics"| RDS
 ```
 
-## 2. Three-Tier Subnet Design
+`terraform/modules/networking` creates three subnet tiers across `az_count` Availability Zones (default `2`):
 
-Every environment provisions subnets evenly across `az_count` Availability Zones (default `2`) using `cidrsubnet()`:
+| Tier | Route Table | Internet Access | Purpose |
+| :--- | :--- | :--- | :--- |
+| Public | `aws_route_table.public` | Outbound via Internet Gateway | Hosts ALB and optional NAT Gateway (`map_public_ip_on_launch = false`). |
+| Private App | `aws_route_table.private_app` | Outbound via NAT Gateway (or VPC endpoints) | Runs ECS Fargate tasks with `assign_public_ip = false`. |
+| Private DB | `aws_route_table.private_db` | None | Hosts RDS PostgreSQL DB subnet group with zero internet routing. |
 
-| Tier | Route Table | Outbound Internet | Hosted Resources | Purpose |
-| :--- | :--- | :--- | :--- | :--- |
-| **Public** | `aws_route_table.public` | Direct via Internet Gateway | Application Load Balancer, NAT Gateway | Edge ingress and egress translation; `map_public_ip_on_launch = false`. |
-| **Private App** | `aws_route_table.private_app` | Via NAT Gateway (`single` or `per_az`) or VPC Endpoints | ECS Fargate Tasks | Isolates application containers from direct internet ingress. |
-| **Private DB** | `aws_route_table.private_db` | None (no IGW or NAT route) | RDS PostgreSQL DB Subnet Group | Completely isolates database network interfaces inside the VPC. |
+### NAT Gateway Modes
 
-### NAT Gateway Cost vs. Resilience Options
+- `nat_gateway_mode = "single"` (default): One NAT Gateway in AZ 1. Lower cost for dev/staging; cross-AZ traffic applies if tasks in AZ 2 use the NAT in AZ 1.
+- `nat_gateway_mode = "per_az"`: One NAT Gateway per AZ for AZ-level egress redundancy.
+- `nat_gateway_mode = "none"`: No NAT Gateways. Enable `enable_vpc_endpoints = true` so private Fargate tasks can reach ECR (`ecr.api`, `ecr.dkr`, S3 Gateway), CloudWatch (`logs`), and `secretsmanager` over PrivateLink.
 
-`terraform/modules/networking` supports three `nat_gateway_mode` values:
-
-- **`single` (Default):** Provisions 1 NAT Gateway in AZ 1 shared by all private app subnets (~$32/month + data processing). Best balance for staging and portfolio demos.
-- **`per_az`:** Provisions 1 NAT Gateway per Availability Zone for full AZ-fault isolation. Recommended for production workloads.
-- **`none`:** Omits NAT Gateways entirely (~$0 NAT hourly cost). Pair with `enable_vpc_endpoints = true` to provision S3 Gateway (free) and Interface PrivateLink endpoints (`ecr.api`, `ecr.dkr`, `logs`, `secretsmanager`) so private Fargate tasks can pull images, fetch secrets, and ship logs without traversing the public internet.
-
-## 3. Request Lifecycle
+## Request Lifecycle
 
 ```mermaid
 sequenceDiagram
@@ -66,50 +55,31 @@ sequenceDiagram
     participant SM as AWS Secrets Manager
     participant RDS as RDS PostgreSQL
 
-    Note over ECS,SM: Task Startup Phase
     SM-->>ECS: Inject DB_HOST, DB_PORT, DB_NAME, DB_USERNAME, DB_PASSWORD
-    ECS->>RDS: Initialize SQLAlchemy connection pool (sslmode=require)
+    ECS->>RDS: Initialize SQLAlchemy pool (sslmode=require)
 
-    Note over Client,RDS: Runtime API Request
-    Client->>ALB: HTTPS 443 (or HTTP 80 -> 301 HTTPS)
-    ALB->>ECS: HTTP 8000 (attaches X-Forwarded-For / X-Request-ID)
-    ECS->>RDS: Parameterized SQL query over TLS
-    RDS-->>ECS: Result rows
-    ECS-->>ALB: JSON response + X-Request-ID + X-Process-Time-Ms
-    ALB-->>Client: HTTP response
+    Client->>ALB: HTTPS 443 (or HTTP 80)
+    ALB->>ECS: HTTP 8000
+    ECS->>RDS: SQL query over TLS
+    RDS-->>ECS: Rows
+    ECS-->>ALB: JSON + X-Request-ID + X-Process-Time-Ms
+    ALB-->>Client: Response
 ```
 
-## 4. Zero-Downtime ECS Fargate Deployment Mechanics
+## Rolling Deployment Safeguards
 
-The ECS service (`terraform/modules/ecs/main.tf`) uses four safeguards working together:
+`terraform/modules/ecs/main.tf` configures zero-downtime replacement and automatic rollback:
+1. `deployment_minimum_healthy_percent = 100` and `deployment_maximum_percent = 200` keep existing tasks serving until replacement tasks pass ALB `/health` checks (`healthy_threshold = 2`).
+2. `deregistration_delay = 30` on the target group matches `stopTimeout = 30` on the task definition and `--timeout-graceful-shutdown 30` on Uvicorn. FastAPI's `lifespan` hook disposes the SQLAlchemy pool on exit.
+3. `deployment_circuit_breaker { enable = true, rollback = true }` reverts the service to the last healthy revision if new tasks fail container or ALB health checks.
+4. `lifecycle { ignore_changes = [task_definition] }` prevents subsequent `terraform apply` runs from overwriting CI/CD-deployed `sha-<commit>` task definition revisions.
 
-1. **Rolling Surge Window:** `deployment_minimum_healthy_percent = 100` and `deployment_maximum_percent = 200` launch new Fargate tasks and wait for ALB `/health` target health checks to pass (`healthy_threshold = 2`) before draining old tasks.
-2. **Graceful Connection Draining:** ALB target group `deregistration_delay = 30` and ECS `stopTimeout = 30` pair with Uvicorn's `--timeout-graceful-shutdown 30` and FastAPI's `lifespan` shutdown hook (`dispose_db()`) so in-flight HTTP requests complete before the container exits.
-3. **Deployment Circuit Breaker:** `deployment_circuit_breaker { enable = true, rollback = true }` automatically detects failing task startups or repeated `/health` failures and rolls the service back to the last stable revision.
-4. **Terraform / CI Separation:** `lifecycle { ignore_changes = [task_definition] }` prevents subsequent `terraform plan` runs from reverting immutable `sha-<commit>` task definitions deployed by GitHub Actions.
+## Terraform Module Dependencies
 
-## 5. Terraform Module Architecture
-
-```mermaid
-flowchart LR
-    Root["terraform/main.tf or environments/dev/main.tf"] --> Net["modules/networking"]
-    Root --> ECR["modules/ecr"]
-    Root --> RDS["modules/rds"]
-    Root --> ALB["modules/alb"]
-    Root --> IAM["modules/iam"]
-    Root --> ECS["modules/ecs"]
-    Root --> Mon["modules/monitoring"]
-
-    Net --> RDS
-    Net --> ALB
-    Net --> ECS
-    ECR --> IAM
-    ECR --> ECS
-    RDS --> IAM
-    RDS --> ECS
-    ALB --> ECS
-    IAM --> ECS
-    ECS --> Mon
-    ALB --> Mon
-    RDS --> Mon
-```
+`terraform/main.tf` wires seven modules without circular dependencies:
+- `networking` + `ecr` have no module dependencies.
+- `rds` depends on `networking` (DB subnets and RDS security group).
+- `alb` depends on `networking` (VPC, public subnets, ALB security group).
+- `iam` depends on `ecr`, `rds` (secret ARN), and deterministic cluster/service/log-group names.
+- `ecs` depends on `networking`, `alb` (target group + listener ARNs so the target group is bound to the ALB before ECS service creation), `iam`, `ecr`, and `rds`.
+- `monitoring` depends on `ecs`, `alb`, and `rds`.

@@ -1,0 +1,9 @@
+# Partial S3 backend config for dev state isolation.
+# Copy to backend.hcl and pass via: terraform init -backend-config=environments/dev/backend.hcl
+# Ensure terraform/backend.tf defines: terraform { backend "s3" {} }
+
+bucket         = "clouddeploy-terraform-state-ACCOUNT_ID"
+key            = "clouddeploy/dev/terraform.tfstate"
+region         = "us-east-1"
+dynamodb_table = "clouddeploy-terraform-locks"
+encrypt        = true

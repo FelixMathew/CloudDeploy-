@@ -39,10 +39,10 @@ resource "aws_ecr_lifecycle_policy" "this" {
         rulePriority = 2
         description  = "Retain the most recent ${var.max_image_count} tagged images"
         selection = {
-          tagStatus   = "tagged"
-          tagPatternList = ["sha-*", "v*", "*"]
-          countType   = "imageCountMoreThan"
-          countNumber = var.max_image_count
+          tagStatus      = "tagged"
+          tagPatternList = ["sha-*", "v*"]
+          countType      = "imageCountMoreThan"
+          countNumber    = var.max_image_count
         }
         action = {
           type = "expire"

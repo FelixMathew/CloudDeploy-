@@ -100,7 +100,6 @@ module "ecs" {
   task_execution_role_arn = module.iam.ecs_task_execution_role_arn
   task_role_arn           = module.iam.ecs_task_role_arn
   db_secret_arn           = module.rds.secret_arn
-  db_secret_version_id    = module.rds.secret_version_id
   kms_key_arn             = var.kms_key_arn
   tags                    = local.common_tags
 }

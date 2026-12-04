@@ -1,5 +1,3 @@
-"""Structured JSON logging configuration with per-request correlation IDs."""
-
 from __future__ import annotations
 
 import json
@@ -13,10 +11,11 @@ from app.config import Settings
 
 request_id_ctx: ContextVar[str] = ContextVar("request_id", default="-")
 
-_STANDARD_RECORD_ATTRS = frozenset(
+_IGNORED_RECORD_ATTRS = frozenset(
     {
         "args",
         "asctime",
+        "color_message",
         "created",
         "exc_info",
         "exc_text",
@@ -35,15 +34,15 @@ _STANDARD_RECORD_ATTRS = frozenset(
         "processName",
         "relativeCreated",
         "stack_info",
+        "taskName",
         "thread",
         "threadName",
-        "taskName",
     }
 )
 
 
 class JsonFormatter(logging.Formatter):
-    """Formats log records as single-line JSON for CloudWatch Logs compatibility."""
+    """Formats log records as single-line JSON for CloudWatch Logs."""
 
     def __init__(self, service_name: str, environment: str, git_sha: str) -> None:
         super().__init__()
@@ -64,7 +63,7 @@ class JsonFormatter(logging.Formatter):
         }
 
         for key, value in record.__dict__.items():
-            if key not in _STANDARD_RECORD_ATTRS and not key.startswith("_"):
+            if key not in _IGNORED_RECORD_ATTRS and not key.startswith("_"):
                 payload[key] = value
 
         if record.exc_info:
@@ -74,7 +73,6 @@ class JsonFormatter(logging.Formatter):
 
 
 def configure_logging(settings: Settings) -> None:
-    """Configure root and Uvicorn loggers for structured JSON output."""
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(
         JsonFormatter(

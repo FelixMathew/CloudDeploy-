@@ -1,5 +1,3 @@
-"""Pydantic request and response schemas for CloudDeploy."""
-
 from __future__ import annotations
 
 from datetime import datetime
@@ -9,16 +7,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class DeploymentEnvironment(StrEnum):
-    """Supported deployment target environments."""
-
     DEV = "dev"
     STAGING = "staging"
     PRODUCTION = "production"
 
 
 class DeploymentStatus(StrEnum):
-    """Lifecycle states for a deployment record."""
-
     PENDING = "pending"
     IN_PROGRESS = "in_progress"
     SUCCEEDED = "succeeded"
@@ -27,8 +21,6 @@ class DeploymentStatus(StrEnum):
 
 
 class AppInfoResponse(BaseModel):
-    """Root endpoint response summarizing service metadata."""
-
     service: str
     version: str
     environment: str
@@ -41,8 +33,6 @@ class AppInfoResponse(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    """Liveness check response."""
-
     status: str
     service: str
     version: str
@@ -52,8 +42,6 @@ class HealthResponse(BaseModel):
 
 
 class DatabaseStatus(BaseModel):
-    """Database probe details returned by /ready."""
-
     connected: bool
     backend: str
     latency_ms: float
@@ -61,16 +49,12 @@ class DatabaseStatus(BaseModel):
 
 
 class ReadyResponse(BaseModel):
-    """Readiness check response including backing service connectivity."""
-
     status: str
     database: DatabaseStatus
     timestamp: datetime
 
 
 class DeploymentCreate(BaseModel):
-    """Payload to create a new deployment audit record."""
-
     service_name: str = Field(..., min_length=2, max_length=100, examples=["clouddeploy-api"])
     environment: DeploymentEnvironment = Field(default=DeploymentEnvironment.DEV)
     version: str = Field(..., min_length=1, max_length=64, examples=["v1.2.0"])
@@ -90,15 +74,11 @@ class DeploymentCreate(BaseModel):
 
 
 class DeploymentStatusUpdate(BaseModel):
-    """Payload to update deployment lifecycle status and notes."""
-
     status: DeploymentStatus
     notes: str | None = Field(default=None, max_length=1000)
 
 
 class DeploymentResponse(BaseModel):
-    """Serialized deployment record."""
-
     model_config = ConfigDict(from_attributes=True)
 
     id: int
@@ -115,8 +95,6 @@ class DeploymentResponse(BaseModel):
 
 
 class DeploymentListResponse(BaseModel):
-    """Paginated collection of deployment records."""
-
     total: int
     limit: int
     offset: int
@@ -124,8 +102,6 @@ class DeploymentListResponse(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    """Standardized error payload returned on HTTP failures."""
-
     error: str
     detail: str | list[dict[str, object]]
     request_id: str

@@ -1,5 +1,12 @@
-# Dev environment configuration template (cost-conscious defaults)
-aws_region        = "us-east-1"
+# Example dev environment variables for the single root stack (terraform/).
+# Copy to dev.tfvars and run from terraform/:
+#   terraform init -backend-config=environments/dev/backend.hcl
+#   terraform plan -var-file=environments/dev/dev.tfvars
+
+project_name = "clouddeploy"
+environment  = "dev"
+aws_region   = "us-east-1"
+
 github_repository = "FelixMathew/CloudDeploy-"
 github_branch     = "main"
 
@@ -8,7 +15,26 @@ existing_github_oidc_provider_arn = null
 
 nat_gateway_mode     = "single"
 enable_vpc_endpoints = false
-image_tag            = "v1.0.0"
-ecs_desired_count    = 1
-acm_certificate_arn  = null
-alarm_email          = null
+
+image_tag          = "v1.0.0"
+task_cpu           = 256
+task_memory        = 512
+ecs_desired_count  = 1
+log_level          = "DEBUG"
+log_retention_days = 14
+enable_ecs_exec    = true
+ecr_force_delete   = true
+
+acm_certificate_arn     = null
+alb_deletion_protection = false
+
+db_name                     = "clouddeploy"
+db_username                 = "clouddeploy_dev"
+rds_instance_class          = "db.t4g.micro"
+rds_multi_az                = false
+rds_backup_retention_period = 1
+rds_deletion_protection     = false
+rds_skip_final_snapshot     = true
+secret_recovery_window_days = 0
+
+alarm_email = null

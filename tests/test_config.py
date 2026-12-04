@@ -1,5 +1,3 @@
-"""Unit tests for configuration resolution and structured JSON logging."""
-
 from __future__ import annotations
 
 import json
@@ -73,6 +71,7 @@ def test_json_formatter_emits_structured_cloudwatch_payload() -> None:
             exc_info=None,
         )
         record.deployment_id = 42
+        record.color_message = "\x1b[1mDeployment event logged\x1b[0m"
         formatted = formatter.format(record)
     finally:
         request_id_ctx.reset(token)
@@ -84,4 +83,5 @@ def test_json_formatter_emits_structured_cloudwatch_payload() -> None:
     assert parsed["git_sha"] == "abc1234"
     assert parsed["request_id"] == "req-xyz-789"
     assert parsed["deployment_id"] == 42
+    assert "color_message" not in parsed
     assert parsed["message"] == "Deployment event logged"

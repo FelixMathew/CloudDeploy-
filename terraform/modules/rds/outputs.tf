@@ -29,16 +29,11 @@ output "db_name" {
 }
 
 output "secret_arn" {
-  description = "ARN of the AWS Secrets Manager secret storing DB credentials"
-  value       = aws_secretsmanager_secret.db_credentials.arn
+  description = "ARN of the AWS Secrets Manager secret (depends on populated secret version)"
+  value       = aws_secretsmanager_secret_version.db_credentials.arn
 }
 
 output "secret_name" {
   description = "Name of the AWS Secrets Manager secret storing DB credentials"
   value       = aws_secretsmanager_secret.db_credentials.name
-}
-
-output "secret_version_id" {
-  description = "Version ID ensuring secret payload is populated before ECS consumes it"
-  value       = aws_secretsmanager_secret_version.db_credentials.version_id
 }
