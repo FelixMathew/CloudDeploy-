@@ -1,0 +1,45 @@
+# Git & CI
+.git/
+.github/
+.gitignore
+
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+coverage.xml
+
+# Local databases & secrets
+*.db
+*.sqlite
+*.sqlite3
+data/
+.env
+.env.*
+*.pem
+*.key
+
+# Tests, docs, and infrastructure (not needed inside runtime container)
+tests/
+terraform/
+docs/
+scripts/
+Makefile
+README.md
+LICENSE
+pyproject.toml
+requirements-dev.txt
+docker-compose.yml
+
+# OS & Editor artifacts
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

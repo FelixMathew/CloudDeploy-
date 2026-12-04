@@ -1,0 +1,48 @@
+# Copy this file to terraform.tfvars and adjust values before running terraform apply.
+# Never commit actual secrets, .tfvars files, or .tfstate files to version control.
+
+project_name      = "clouddeploy"
+environment       = "prod"
+aws_region        = "us-east-1"
+github_repository = "FelixMathew/CloudDeploy-"
+github_branch     = "main"
+
+# Set false if your AWS account already has an IAM OIDC provider for token.actions.githubusercontent.com
+create_github_oidc_provider       = true
+existing_github_oidc_provider_arn = null
+
+# Cost vs High Availability trade-off:
+# "single" = 1 NAT Gateway (~$32/mo), recommended for portfolio/staging
+# "per_az" = 1 NAT Gateway per AZ (~$65/mo), recommended for production HA
+nat_gateway_mode     = "single"
+enable_vpc_endpoints = false
+
+# Container & ECS settings
+image_tag          = "v1.0.0"
+task_cpu           = 256
+task_memory        = 512
+ecs_desired_count  = 2
+log_level          = "INFO"
+log_retention_days = 30
+ecr_force_delete   = false
+
+# Optional HTTPS configuration (requires an ACM certificate in the same AWS region)
+acm_certificate_arn     = null
+alb_deletion_protection = false
+
+# RDS PostgreSQL settings (password is generated automatically & stored in Secrets Manager)
+db_name                     = "clouddeploy"
+db_username                 = "clouddeploy_admin"
+rds_instance_class          = "db.t4g.micro"
+rds_multi_az                = false
+rds_backup_retention_period = 7
+rds_deletion_protection     = false
+rds_skip_final_snapshot     = true
+secret_recovery_window_days = 7
+
+# Optional SNS alarm email (leave null to disable email subscription)
+alarm_email = null
+
+extra_tags = {
+  Owner = "PlatformEngineering"
+}

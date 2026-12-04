@@ -1,0 +1,14 @@
+# Dev environment configuration template (cost-conscious defaults)
+aws_region        = "us-east-1"
+github_repository = "FelixMathew/CloudDeploy-"
+github_branch     = "main"
+
+create_github_oidc_provider       = true
+existing_github_oidc_provider_arn = null
+
+nat_gateway_mode     = "single"
+enable_vpc_endpoints = false
+image_tag            = "v1.0.0"
+ecs_desired_count    = 1
+acm_certificate_arn  = null
+alarm_email          = null

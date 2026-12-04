@@ -1,0 +1,124 @@
+name: Infrastructure — Terraform Plan & Controlled Apply
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Terraform root to target"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - prod
+      action:
+        description: "Operation (apply requires GitHub Environment approval)"
+        required: true
+        default: "plan"
+        type: choice
+        options:
+          - plan
+          - apply
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: terraform-${{ inputs.target_env || 'pr' }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Terraform Format, Validate & Plan
+    runs-on: ubuntu-latest
+    env:
+      TF_WORKING_DIR: ${{ inputs.target_env == 'prod' && 'terraform' || 'terraform/environments/dev' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive terraform
+
+      - name: Initialize & validate without backend
+        if: vars.AWS_TERRAFORM_ROLE_ARN == ''
+        run: |
+          terraform -chdir="$TF_WORKING_DIR" init -backend=false
+          terraform -chdir="$TF_WORKING_DIR" validate
+          echo "::notice::AWS_TERRAFORM_ROLE_ARN is not configured; remote terraform plan skipped."
+
+      - name: Configure AWS credentials via GitHub OIDC
+        if: vars.AWS_TERRAFORM_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Terraform Init, Validate & Plan
+        if: vars.AWS_TERRAFORM_ROLE_ARN != ''
+        run: |
+          terraform -chdir="$TF_WORKING_DIR" init
+          terraform -chdir="$TF_WORKING_DIR" validate
+          terraform -chdir="$TF_WORKING_DIR" plan -input=false -no-color -out=tfplan
+
+      - name: Upload Terraform plan artifact
+        if: vars.AWS_TERRAFORM_ROLE_ARN != '' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfplan-${{ inputs.target_env }}-${{ github.run_id }}
+          path: ${{ env.TF_WORKING_DIR }}/tfplan
+          retention-days: 5
+
+  apply:
+    name: Terraform Apply (Approval Gated)
+    runs-on: ubuntu-latest
+    needs: [plan]
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
+    environment: ${{ inputs.target_env == 'prod' && 'production-infra' || 'dev-infra' }}
+    env:
+      TF_WORKING_DIR: ${{ inputs.target_env == 'prod' && 'terraform' || 'terraform/environments/dev' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify AWS Terraform role is configured
+        if: vars.AWS_TERRAFORM_ROLE_ARN == ''
+        run: |
+          echo "::error::AWS_TERRAFORM_ROLE_ARN repository variable is required for terraform apply."
+          exit 1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Configure AWS credentials via GitHub OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_TERRAFORM_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+
+      - name: Download reviewed plan artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: tfplan-${{ inputs.target_env }}-${{ github.run_id }}
+          path: ${{ env.TF_WORKING_DIR }}
+
+      - name: Initialize & apply reviewed plan
+        run: |
+          terraform -chdir="$TF_WORKING_DIR" init
+          terraform -chdir="$TF_WORKING_DIR" apply -input=false -auto-approve tfplan

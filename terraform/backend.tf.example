@@ -1,0 +1,12 @@
+# Example remote state backend configuration for team / CI/CD usage.
+# Copy to backend.tf and replace placeholders after bootstrapping S3 + DynamoDB.
+#
+# terraform {
+#   backend "s3" {
+#     bucket         = "clouddeploy-terraform-state-ACCOUNT_ID"
+#     key            = "clouddeploy/prod/terraform.tfstate"
+#     region         = "us-east-1"
+#     dynamodb_table = "clouddeploy-terraform-locks"
+#     encrypt        = true
+#   }
+# }
